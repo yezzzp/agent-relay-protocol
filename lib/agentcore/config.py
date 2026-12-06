@@ -40,7 +40,7 @@ DEFAULTS: dict = {
     },
 }
 
-USER_DEFAULTS: dict = {"default": "ask"}
+USER_DEFAULTS: dict = {"default": "ask", "sessions": True}
 
 
 def git(path: Path | str, *args: str) -> str:

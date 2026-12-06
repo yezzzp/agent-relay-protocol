@@ -45,6 +45,10 @@ def run(args) -> int:
         (root / ".arp" / "session-state").write_text(f"{args.rest[1]}\n{stamp}\n")
         print(f"{root.name}: {args.rest[1]}")
         return 0
+    if not config.load_user().get("sessions", True):
+        if not args.count:
+            print(f"sessions view is off (sessions = false in {config.user_config_home() / 'config.toml'})")
+        return 0
     project = config.load_project(".")
     if project is None:
         print("not inside a git repository")

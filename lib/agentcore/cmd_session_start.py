@@ -85,7 +85,7 @@ def project_lines(root: Path) -> list[str]:
         lines.append(f"- test database prefix `{env['db_prefix']}`; first ports web {env['web_port']}, api {env['api_port']}")
     flows = ", ".join(project.flows) if project.flows else "none listed"
     lines.append(f"- user flows: {flows}")
-    if count := sessions_count(root, int(c["sessions"]["soft_limit"])):
+    if load_user().get("sessions", True) and (count := sessions_count(root, int(c["sessions"]["soft_limit"]))):
         lines.append(f"- sessions: {count}")
     return ["## This project", *lines]
 

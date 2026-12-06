@@ -43,7 +43,7 @@ The first time you open Claude in a project, agent-core audits it: docs, stack, 
 - **Choose pieces:** for example only `tests` and `ui-check`.
 - **Not in this project:** nothing is injected, and it never asks again.
 
-The answer is stored on your machine, not in the repo. Change it with `arp adopt`, `arp decline` or `arp audit`. To try agent-core on a few projects only, set `default = "off"` in `~/.config/agent-core/config.toml` and enable them one by one.
+The answer is stored on your machine, not in the repo. Change it with `arp adopt`, `arp decline` or `arp audit`. To try agent-core on a few projects only, set `default = "off"` in `~/.config/agent-core/config.toml` and enable them one by one. To hide the sessions count (statusline and session start), set `sessions = false` there.
 
 Adopting everything runs:
 
