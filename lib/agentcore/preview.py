@@ -65,7 +65,7 @@ def is_preview(branch: str) -> bool:
 
 def settings(cfg: dict) -> dict:
     return {"start": "", "db_create": "", "db_drop": "", "migrate": "", "exclusive": [],
-            **cfg.get("preview", {})}
+            "db_name": "{project}_preview_{group}", **cfg.get("preview", {})}
 
 
 def changed_files(main: Path, integ: str, branch: str) -> set[str]:
@@ -87,6 +87,14 @@ def exclusive_clash(main: Path, cfg: dict, branch: str, members: list[str]) -> s
         if theirs:
             return f"{other} also changes {', '.join(sorted(theirs)[:3])}"
     return None
+
+
+def _scripts_dir(main: Path, cfg: dict) -> Path:
+    """Where the project's scripts live: the integration worktree (the main checkout may be on a
+    docs branch without them)."""
+    integ = cfg["branches"]["integration"]
+    wt = Path(cfg["branches"]["integration_worktree"].format(root=str(main), integration=integ))
+    return wt if wt.is_dir() else main
 
 
 def _ensure_worktree(main: Path, cfg: dict, group: str) -> Path:
@@ -128,9 +136,12 @@ def rebuild(main: Path, cfg: dict, group: str, members: list[str]) -> tuple[list
 
 
 def _fill(command: str, state: dict) -> str:
+    """Placeholders of every [preview] command: {web_port} {api_port} {db} {name} {group}."""
     return (command.replace("{web_port}", str(state.get("web", "")))
             .replace("{api_port}", str(state.get("api", "")))
-            .replace("{db}", str(state.get("db", ""))))
+            .replace("{db}", str(state.get("db", "")))
+            .replace("{name}", str(state.get("db", "")))
+            .replace("{group}", str(state.get("group", ""))))
 
 
 def _used_ports(main: Path) -> tuple[set[int], set[int]]:
@@ -181,7 +192,7 @@ def dissolve(main: Path, cfg: dict, group: str) -> None:
     stop(main, cfg, group)
     wt = worktree_path(main, cfg, group)
     if (drop := settings(cfg)["db_drop"]) and state.get("db"):
-        gitwt.sh(drop.replace("{name}", state["db"]), main)
+        gitwt.sh(_fill(drop, state), _scripts_dir(main, cfg))
     if wt.is_dir():
         gitwt.git(main, "worktree", "remove", "--force", str(wt))
     gitwt.git(main, "branch", "-D", branch_name(group))
@@ -201,7 +212,9 @@ def join(main: Path, cfg: dict, branch: str, group: str) -> tuple[bool, str]:
         used_web, used_api = _used_ports(main)
         state["web"] = _free(int(cfg["env"]["web_port"]), used_web)
         state["api"] = _free(int(cfg["env"]["api_port"]), used_api)
-        state["db"] = f"{gitwt.sanitize(main.name)}_preview_{gitwt.sanitize(group)}"
+        state["group"] = group
+        state["db"] = (settings(cfg)["db_name"].replace("{project}", gitwt.sanitize(main.name))
+                       .replace("{group}", gitwt.sanitize(group)))
     save(main, group, {**state, "members": members + [branch]})
     try:
         merged, out = rebuild(main, cfg, group, members + [branch])
@@ -216,7 +229,7 @@ def join(main: Path, cfg: dict, branch: str, group: str) -> tuple[bool, str]:
     wt = worktree_path(main, cfg, group)
     (wt / ".arp" / "ports").write_text(f"web={state['web']}\napi={state['api']}\n")
     if new and (create := settings(cfg)["db_create"]):
-        rc, text, _ = gitwt.sh(create.replace("{name}", state["db"]), main)
+        rc, text, _ = gitwt.sh(_fill(create, state), _scripts_dir(main, cfg))
         if rc != 0:
             return True, f"joined, but preview.db_create failed:\n{text[-800:]}"
         if migrate := settings(cfg)["migrate"]:
