@@ -178,6 +178,12 @@ def _set_result(main: Path, branch: str, outcome: str, code: int, report: Path |
     _dequeue(main, branch)
 
 
+def unverified_marker(main: Path) -> Path:
+    """While a batch is merged but not yet verified, the integration branch points at an
+    unverified merge: this file holds the last verified commit, for `arp worktrees new`."""
+    return main / ".arp" / "integration" / "verifying"
+
+
 def _settings(cfg: dict, main: Path) -> tuple[str, Path, list]:
     integ = cfg["branches"]["integration"]
     wt = Path(cfg["branches"]["integration_worktree"].format(root=str(main), integration=integ))
@@ -205,6 +211,16 @@ def _batch(project, main: Path, branches: list[str], keep_servers: bool) -> None
             _set_result(main, b, "refused", 1, path)
         return
     pre = gitwt.git(wt, "rev-parse", "HEAD").stdout.strip()
+    marker = unverified_marker(main)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(pre + "\n")
+    try:
+        _merge_verify_land(project, main, branches, keep_servers, cfg, integ, wt, plan, pre)
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def _merge_verify_land(project, main, branches, keep_servers, cfg, integ, wt, plan, pre) -> None:
     sources = {w["branch"]: w for w in gitwt.worktrees(main)}
     merged: list[str] = []
     for b in branches:

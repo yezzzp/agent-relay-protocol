@@ -52,6 +52,11 @@ def new(project, main: Path, name: str) -> int:
         return 1
     gitwt.git(main, "fetch", "--quiet")
     base = integ if gitwt.git(main, "rev-parse", "--verify", "--quiet", integ).returncode == 0 else "HEAD"
+    from agentcore.integrate import unverified_marker
+
+    if base == integ and unverified_marker(main).is_file():
+        base = unverified_marker(main).read_text().strip() or base
+        print(f"an integration is verifying {integ}: branching from its last verified commit {base[:12]}")
     made = gitwt.git(main, "worktree", "add", "-b", name, str(path), base)
     if made.returncode != 0:
         print(made.stderr.strip())

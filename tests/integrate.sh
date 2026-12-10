@@ -315,6 +315,14 @@ sleep 0.3; kill -0 $WEB 2>/dev/null && ko "the left-behind web was stopped" "sti
 kill $WEB 2>/dev/null
 rm -f "$AGENT_CORE_CONFIG_HOME/config.toml"
 
+group "a worktree made while an integration verifies starts from the last verified commit"
+r7="$(newrepo mid "cd $WORK/mid && $ARP worktrees new probe >/dev/null")"
+feature "$r7" feat-v v.txt "v"
+before="$(git -C "$r7" rev-parse develop)"
+( cd "$r7" && "$ARP" integrate feat-v ) >/dev/null 2>&1
+eq "the probe branched from develop before the merge" "$(git -C "$r7" rev-parse probe)" "$before"
+[ -e "$r7/.arp/integration/verifying" ] && ko "the marker is gone after landing" "still there" || ok "the marker is gone after landing"
+
 group "session end stops the closing session's dev servers"
 r6="$(newrepo end true)"
 feature "$r6" feat-e e.txt "e"
