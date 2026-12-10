@@ -28,7 +28,7 @@ SQL Server legacy y `pytest -n 8` a la vez (2026-12-09).
 - [x] T2 (S4 S5 S8) Grupo de vista previa: `arp preview join|leave|refresh`. Rama `preview/<grupo>` = merge de las ramas miembro en su propio worktree, una web + una API, una base QA por grupo. Prueba de merge al unirse: si choca o hay dos migraciones, la rama va a otro grupo. Cada sesión sigue en su worktree y su conversación; al commitear, refresca el grupo.
 - [x] T3 (S3 S6 S7) Integrar en grupo: «lista» espera a los compañeros del grupo; cuando el último queda lista, esa sesión integra el grupo entero en una sola verificación completa. `--now` del dueño la saca del grupo. Sin integradora.
 - [x] T4 (S9) Aviso de solape: al empezar, cada sesión declara qué toca (de `git diff` y del plan); si pisa a otra, se avisan por mensaje y el tablero muestra quién sigue a quién.
-- [ ] T5 Liramaru: `arp update`; quitar la integradora y los puertos por sesión de la skill liramaru-integrar y de AGENTS.md.
+- [x] T5 Liramaru: `arp update`; quitar la integradora y los puertos por sesión de la skill liramaru-integrar y de AGENTS.md.
 
 ## Decisions
 - Las bases `liramaru_test_<carpeta>` de pytest se quedan por worktree: cuestan disco, no RAM (Postgres comparte memoria entre bases) y evitan que el drop_all de una borre las tablas de otra. La base que se comparte es la de vista previa (QA), por grupo (S5).
@@ -37,3 +37,4 @@ SQL Server legacy y `pytest -n 8` a la vez (2026-12-09).
 ## Log
 - 2026-12-09 Abierta. Plan para el visto bueno del dueño.
 - 2026-12-09 T1–T4 hechos. Decisiones de diseño: el grupo por defecto se llama `main`; la vista previa se rehace desde la punta de integración (reset + merges), así que nadie la edita; «ready» ahora significa «aprobado, esperando al grupo»; al integrar un grupo se apaga su vista previa antes de la verificación (si no, su web bloquearía la regla de una sola web).
+- 2026-12-09 T5 hecho: Liramaru con `-n {workers}`, `[preview]` (scripts/vista-previa.sh, base liramaru_qa_grupo_<grupo>) y reglas en AGENTS.md y liramaru-integrar; plugin 2.1.0. Hallazgos: (1) `worktrees new` sacaba ramas de la fusión sin verificar durante una integración — arreglado (b1ef74a); (2) el reloj de WSL salta ~2 s hacia atrás y daba 401 al azar en Liramaru — margen de 10 s en los tokens; la causa de fondo es systemd-timesyncd peleando con Hyper-V (el dueño lo desactiva).
