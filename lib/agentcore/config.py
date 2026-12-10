@@ -30,7 +30,7 @@ DEFAULTS: dict = {
     "sessions": {"soft_limit": 3, "idle_hours": 6},
     # shell commands run in the integration worktree after a branch lands (push, migrate the dev
     # database, restart a server). A failure is reported; the merge stays.
-    "integrate": {"after": []},
+    "integrate": {"after": [], "light": []},
     "tests": {
         "record": True,
         "suspect_runs": 10,

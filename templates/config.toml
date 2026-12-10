@@ -21,6 +21,7 @@ production  = "{{BRANCH_PRODUCTION}}"
 
 [integrate]
 # after = ["git push origin {{BRANCH_INTEGRATION}}"]   # run in the integration worktree once a branch lands; a failure is reported, the merge stays
+# light = ["docs/*", "*.md"]   # a batch that only changes these lands without verify.full and e2e
 
 [sessions]
 soft_limit = 3        # warn above this; never block

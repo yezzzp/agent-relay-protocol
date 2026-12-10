@@ -184,6 +184,19 @@ def unverified_marker(main: Path) -> Path:
     return main / ".arp" / "integration" / "verifying"
 
 
+def light_only(wt: Path, base: str, patterns: list[str]) -> list[str]:
+    """The files changed since `base` when every one matches a light pattern (docs, notes), else
+    []: such a batch cannot break the build, so the full verify is skipped (owner, 2026-12-09)."""
+    from fnmatch import fnmatch
+
+    if not patterns:
+        return []
+    files = gitwt.git(wt, "diff", "--name-only", base, "HEAD").stdout.split()
+    if files and all(any(fnmatch(f, p) for p in patterns) for f in files):
+        return files
+    return []
+
+
 def _settings(cfg: dict, main: Path) -> tuple[str, Path, list]:
     integ = cfg["branches"]["integration"]
     wt = Path(cfg["branches"]["integration_worktree"].format(root=str(main), integration=integ))
@@ -245,7 +258,11 @@ def _merge_verify_land(project, main, branches, keep_servers, cfg, integ, wt, pl
         return
     report = Report(main, " + ".join(merged), "Integration")
     report.step("merge" + (f" ({len(merged)} branches)" if len(merged) > 1 else ""), True, 0)
-    room, stopped, blocking = machine.make_room(main, cfg, keep={wt})
+    light = light_only(wt, pre, cfg.get("integrate", {}).get("light", []) or [])
+    if light:
+        report.step(f"verify skipped: only light paths changed ({len(light)} files)", True, 0)
+        plan = []
+    room, stopped, blocking = (True, [], []) if light else machine.make_room(main, cfg, keep={wt})
     if stopped:
         report.step(f"stopped idle dev servers: {', '.join(stopped)}", True, 0)
     if not room:

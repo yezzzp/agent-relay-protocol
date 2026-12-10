@@ -48,7 +48,7 @@ CFG
 feature() {
   local wt="$1-wt/$2"
   git -C "$1" worktree add -q -b "$2" "$wt" develop
-  echo "$4" > "$wt/$3"
+  mkdir -p "$(dirname "$wt/$3")" && echo "$4" > "$wt/$3"
   git -C "$wt" add -A && git -C "$wt" commit -qm "feat: $2"
 }
 
@@ -322,6 +322,20 @@ before="$(git -C "$r7" rev-parse develop)"
 ( cd "$r7" && "$ARP" integrate feat-v ) >/dev/null 2>&1
 eq "the probe branched from develop before the merge" "$(git -C "$r7" rev-parse probe)" "$before"
 [ -e "$r7/.arp/integration/verifying" ] && ko "the marker is gone after landing" "still there" || ok "the marker is gone after landing"
+
+group "a branch that only touches light paths lands without the full verify"
+r8="$(newrepo light "echo FULLRAN >> $WORK/light-ran")"
+printf '[integrate]\nlight = ["docs/*", "*.md"]\n' >> "$r8/.arp/config.toml"
+git -C "$r8" commit -qam "light paths" && git -C "$r8" branch -f develop main
+feature "$r8" docs-only docs/n.md "note"
+out="$( cd "$r8" && "$ARP" integrate docs-only 2>&1 )"
+has "it lands" "$out" "landed"
+has "it says the verify was skipped" "$out" "light"
+[ -e "$WORK/light-ran" ] && ko "the full verify did not run" "it ran" || ok "the full verify did not run"
+feature "$r8" code-too c.py "x = 1"
+out="$( cd "$r8" && "$ARP" integrate code-too 2>&1 )"
+has "a code change lands too" "$out" "landed"
+[ -e "$WORK/light-ran" ] && ok "a code change runs the full verify" || ko "a code change runs the full verify" "it did not run"
 
 group "session end stops the closing session's dev servers"
 r6="$(newrepo end true)"

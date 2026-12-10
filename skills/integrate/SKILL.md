@@ -31,6 +31,7 @@ cd "$(git rev-parse --show-toplevel)-wt/<area>-<task>"
    - **A failing batch is split.** Each branch is then tried alone: the good ones land, and only the guilty one gets the failure. A branch that clashes only with another branch of its batch waits for the next round.
    - The report says which branches were verified together.
    - **Room.** Before the full verify it stops the dev servers of sessions that are ready or idle. If memory is still short, or more than `machine.max_dev_webs` other dev webs run, it refuses and lists them.
+   - **Light batch.** If every file the batch changes matches `integrate.light` (say `docs/*`, `*.md`), it lands without `verify.full` and e2e: docs cannot break the build.
 3. If it fails, nothing was merged. Read the report, fix it in your branch, and run it again.
 4. When it lands, the dev servers of its worktree and its preview group are stopped, and the session is marked integrated.
 5. `integrate.after` in the config runs once the branch lands, in the integration worktree: a push, a migration of the shared dev database, a server restart. If one fails the report says so and the merge stays; fix it by hand.
