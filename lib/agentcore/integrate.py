@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from agentcore import config, gitwt
+from agentcore import config, gitwt, machine
 
 RUN_PY = Path(__file__).resolve().parent.parent / "run.py"
 
@@ -129,6 +129,7 @@ def run_steps(report, project, wt, commands, tier_record) -> bool:
     for name, command, tier in commands:
         if not command:
             continue
+        command = machine.expand(command)
         rc, out, secs = gitwt.sh(wrap(command, tier, tier_record) if tier else command, wt)
         report.step(name, rc == 0, secs, out)
         if rc != 0:
@@ -228,6 +229,19 @@ def _batch(project, main: Path, branches: list[str], keep_servers: bool) -> None
         return
     report = Report(main, " + ".join(merged), "Integration")
     report.step("merge" + (f" ({len(merged)} branches)" if len(merged) > 1 else ""), True, 0)
+    room, stopped, blocking = machine.make_room(main, cfg, keep={wt})
+    if stopped:
+        report.step(f"stopped idle dev servers: {', '.join(stopped)}", True, 0)
+    if not room:
+        undo(wt, pre)
+        report.step("memory for the full verify", False, 0, "\n".join(blocking))
+        report.fix = ("Not enough room for the full verify (owner, 2026-12-09: one dev web at most). "
+                      "Stop these, or mark their sessions ready, then ask again. Nothing was merged.\n"
+                      + "\n".join(f"- {b}" for b in blocking))
+        path = report.write()
+        for b in merged:
+            _set_result(main, b, "refused", 1, path)
+        return
     if not run_steps(report, project, wt, plan, bool(cfg["tests"]["record"])):
         undo(wt, pre)
         if len(merged) > 1:

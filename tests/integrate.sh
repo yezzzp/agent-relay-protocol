@@ -288,5 +288,49 @@ kill $sp 2>/dev/null
 eq "taken port fails" "$rc" "1"
 has "names the port" "$out" "39011"
 
+group "machine: test workers and room for the full verify"
+mkdir -p "$AGENT_CORE_CONFIG_HOME"
+printf '[machine]\ntest_workers = 3\nfull_verify_gb = 0\nmax_dev_webs = 0\n' > "$AGENT_CORE_CONFIG_HOME/config.toml"
+r5="$(newrepo mem true)"
+sed -i 's/^quick = .*/quick = "echo pytest -n {workers}"/' "$r5/.arp/config.toml"
+git -C "$r5" commit -qam "quick with workers"; git -C "$r5" branch -f develop main
+eq "verify --print fills {workers} from the machine" "$(cd "$r5" && "$ARP" verify --print)" "echo pytest -n 3"
+eq "verify runs it" "$(cd "$r5" && "$ARP" verify)" "pytest -n 3"
+feature "$r5" feat-m m.txt "m"
+feature "$r5" feat-busy2 n.txt "n"
+( cd "$r5-wt/feat-busy2" && "$ARP" sessions set waiting-owner ) >/dev/null
+( cd "$r5-wt/feat-busy2" && exec -a vite sleep 30 ) &
+WEB=$!; sleep 0.5
+before="$(git -C "$r5" rev-parse develop)"
+out="$(cd "$r5" && "$ARP" integrate feat-m 2>&1)"; rc=$?
+eq "a dev web the owner is looking at blocks the full verify" "$rc" "1"
+has "the report names it" "$out" "feat-busy2"
+eq "nothing merged" "$(git -C "$r5" rev-parse develop)" "$before"
+kill -0 $WEB 2>/dev/null && ok "the owner's dev web keeps running" || ko "the owner's dev web keeps running" "killed"
+( cd "$r5-wt/feat-busy2" && "$ARP" sessions set ready ) >/dev/null
+out="$(cd "$r5" && "$ARP" integrate feat-m 2>&1)"; rc=$?
+eq "once that session is ready, its web is stopped and the branch lands" "$rc" "0"
+has "the report says what it stopped" "$out" "stopped idle dev servers"
+sleep 0.3; kill -0 $WEB 2>/dev/null && ko "the left-behind web was stopped" "still running" || ok "the left-behind web was stopped"
+kill $WEB 2>/dev/null
+rm -f "$AGENT_CORE_CONFIG_HOME/config.toml"
+
+group "session end stops the closing session's dev servers"
+r6="$(newrepo end true)"
+feature "$r6" feat-e e.txt "e"
+( cd "$r6-wt/feat-e" && exec -a vite sleep 30 ) &
+EW=$!; sleep 0.5
+echo '{"reason":"clear","cwd":"'"$r6-wt/feat-e"'"}' | "$ARP" session-end >/dev/null
+kill -0 $EW 2>/dev/null && ok "/clear keeps them" || ko "/clear keeps them" "killed"
+echo '{"reason":"prompt_input_exit","cwd":"'"$r6-wt/feat-e"'"}' | "$ARP" session-end >/dev/null
+sleep 0.3; kill -0 $EW 2>/dev/null && ko "closing stops them" "still running" || ok "closing stops them"
+kill $EW 2>/dev/null
+git -C "$r6" worktree add -q "$r6-wt/develop" develop
+( cd "$r6-wt/develop" && exec -a vite sleep 30 ) &
+DW=$!; sleep 0.5
+echo '{"reason":"other","cwd":"'"$r6-wt/develop"'"}' | "$ARP" session-end >/dev/null
+kill -0 $DW 2>/dev/null && ok "the integration worktree's server stays" || ko "the integration worktree's server stays" "killed"
+kill $DW 2>/dev/null
+
 printf '\n%s%d passed, %d failed%s\n' "$B" "$pass" "$fail" "$O"
 [ "$fail" -eq 0 ]

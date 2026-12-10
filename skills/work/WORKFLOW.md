@@ -14,7 +14,7 @@ This applies to every task in this project. Where the project's `AGENTS.md` or `
      - `## Log`.
    Reread it after every compaction.
 3. **Build.** Name the data shape first. No comments that restate the code: only a *why* that cannot be encoded, pointing to where it is recorded.
-4. **Verify.** The project's quick verify command must pass. Your opinion does not replace the command.
+4. **Verify.** `arp verify` (the project's quick command, with this machine's test workers) must pass. Your opinion does not replace the command.
 5. **Close.** Mark the task file. When the round is done, the session is done.
 6. **Hand it over on your port.** When a change the owner can see is verified, leave the branch's dev server running on its own port (`.arp/ports`) and give the owner the URL in the same message that says it is ready. Do it before you start the integration, not after: what works on the branch's port works on the integration branch, so the owner does not wait minutes for it.
 
@@ -39,6 +39,12 @@ This applies to every task in this project. Where the project's `AGENTS.md` or `
 - Code changes go in their own worktree: `arp worktrees new <branch>`. It branches from the integration branch, copies `.env` and the test map, and gives the worktree its own test database and ports.
 - Never work on the integration or production branch directly.
 - Above the session soft limit (`arp sessions`), warn once and suggest which session to pause. Never block.
+
+## Memory of the machine
+- A dev web costs 1–2.5 GB; an API 0.3 GB; a test database almost nothing. Start a server only when the owner will look at it.
+- Before the session ends, stop every dev server, API and container you started. Closing the session stops the dev servers left in its worktree; containers are yours to stop.
+- Tests use this machine's workers: `{workers}` in the verify commands, `arp verify` fills it. Never `-n 8` by hand.
+- A full verify needs room: `arp integrate` stops the servers of sessions that are ready or idle, and refuses while more than one other dev web is running. Stop what it lists; do not start a full suite beside it.
 <!-- /piece -->
 
 <!-- piece:tests -->
@@ -51,7 +57,7 @@ Use the `tests` skill. Before any test, write one line: `tier: … (rule N) · c
 5. Does it break a whole user flow from `.arp/flows.toml`? An e2e test tagged `@flow <id>`, and `@critical` too if the flow is `critical = true`. Extend that flow's test first.
 6. None of the above: no test.
 
-In a worktree, `verify.quick` runs only the tests that touch what you changed. The integrator runs every test (`verify.full`) and the critical e2e on the integration branch; a release runs every e2e. Never run the full suite in a worktree unless the owner asks.
+In a worktree, `arp verify` runs only the tests that touch what you changed. The integrator runs every test (`verify.full`) and the critical e2e on the integration branch; a release runs every e2e. Never run the full suite in a worktree unless the owner asks.
 
 Never add retries to a flaky test: fix it or delete it.
 <!-- /piece -->

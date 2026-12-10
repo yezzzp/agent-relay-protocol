@@ -2,6 +2,7 @@
 # Tracked in git. Fill every TODO; `arp config check` fails on a missing key.
 
 [verify]
+# {workers} is replaced by this machine's test workers (user config [machine], default 4).
 quick    = "{{VERIFY_QUICK}}"      # every change: only the tests the change touches
 full     = "{{VERIFY_FULL}}"       # run by the integrator
 e2e      = "{{VERIFY_E2E}}"        # critical end-to-end tests, on every integration

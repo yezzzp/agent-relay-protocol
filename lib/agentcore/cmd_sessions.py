@@ -2,7 +2,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agentcore import config, gitwt
+from agentcore import config, gitwt, machine
 
 HELP = "Show one line per worktree with its state; 'set <state>' records the current one."
 STATES = ("working", "waiting-owner", "ready", "idle", "integrated")
@@ -79,6 +79,11 @@ def run(args) -> int:
     for r in rows:
         print(f"{r[0]:<{width}}  {r[1]:<13}  {r[2]:>4}  {r[3]:<5}  {r[4]}")
     print(f"talking sessions: {count}/{soft}")
+    mem = machine.meminfo_mb()
+    if mem:
+        webs = sum(1 for w in trees for p in gitwt.server_pids(w["path"]) if machine.is_web(p))
+        print(f"memory: {mem.get('MemAvailable', 0) / 1024:.1f} GB free of {mem.get('MemTotal', 0) / 1024:.1f} GB"
+              f" · dev webs running: {webs} · test workers: {machine.workers()}")
     if count > soft:
         print(f"warning: {count} sessions are open, above the soft limit of {soft}. Consider pausing one.")
     return 0

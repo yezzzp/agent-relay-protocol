@@ -1,5 +1,5 @@
 {
-  "description": "agent-core: inject the workflow at session start and after compaction; quota bridge and plan capture.",
+  "description": "agent-core: inject the workflow at session start and after compaction; quota bridge and plan capture; stop a closing session's dev servers.",
   "hooks": {
     "SessionStart": [
       {
@@ -28,7 +28,11 @@
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/arp-quota-notice.sh\"", "timeout": 2 }
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/arp-quota-notice.sh\"",
+            "timeout": 2
+          }
         ]
       }
     ],
@@ -36,7 +40,11 @@
       {
         "matcher": "ExitPlanMode",
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/arp-plan-capture.sh\"", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/arp-plan-capture.sh\"",
+            "timeout": 5
+          }
         ]
       }
     ],
@@ -44,7 +52,22 @@
       {
         "matcher": "rate_limit",
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/arp-rate-limit.sh\"", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/arp-rate-limit.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/lib/run.py\" session-end",
+            "timeout": 10
+          }
         ]
       }
     ]

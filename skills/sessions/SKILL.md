@@ -21,6 +21,14 @@ A session that has waited on the owner longer than `sessions.idle_hours`:
 3. The owner closes the window. `resume` picks it up later at no extra cost.
 
 ## Saving the machine
-- After a successful integration, the worktree's dev server is stopped.
-- Lower test workers when several sessions run tests at once.
-- Optional: start sessions under `systemd-run --user --scope -p MemoryMax=6G claude`. A runaway session then dies alone, not the whole machine.
+- `arp sessions` ends with free memory, dev webs running and test workers.
+- Per machine, in `~/.config/agent-core/config.toml`:
+  ```toml
+  [machine]
+  test_workers = 4      # fills {workers} in the verify commands
+  full_verify_gb = 6    # free memory a full verify needs
+  max_dev_webs = 1      # other dev webs allowed during a full verify
+  ```
+- Closing a session (hook `SessionEnd`) stops the dev servers left in its worktree, except in the integration, production and preview worktrees, or when another session is open there.
+- Before a full verify, `arp integrate` stops the servers of sessions marked ready, idle or integrated. If there is still no room it refuses and lists what to stop.
+- Optional: start sessions under `systemd-run --user --scope -p MemoryMax=6G claude`. A runaway session then dies alone, not the whole machine. On WSL, `earlyoom` does the same for every process.
