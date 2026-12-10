@@ -25,9 +25,9 @@ SQL Server legacy y `pytest -n 8` a la vez (2026-12-09).
 
 ## Tasks
 - [x] T1 (S2) Memoria: `resources.ram_gb` y costo por servidor; `tests.workers` (por defecto 4) en verify.quick/full; cada sesión registra lo que levantó y lo apaga al cerrar (hook de fin y `arp sessions set integrated|idle`); verify.full no arranca con más de una web de desarrollo encendida (avisa cuáles apagar).
-- [ ] T2 (S4 S5 S8) Grupo de vista previa: `arp preview join|leave|refresh`. Rama `preview/<grupo>` = merge de las ramas miembro en su propio worktree, una web + una API, una base QA por grupo. Prueba de merge al unirse: si choca o hay dos migraciones, la rama va a otro grupo. Cada sesión sigue en su worktree y su conversación; al commitear, refresca el grupo.
-- [ ] T3 (S3 S6 S7) Integrar en grupo: «lista» espera a los compañeros del grupo; cuando el último queda lista, esa sesión integra el grupo entero en una sola verificación completa. `--now` del dueño la saca del grupo. Sin integradora.
-- [ ] T4 (S9) Aviso de solape: al empezar, cada sesión declara qué toca (de `git diff` y del plan); si pisa a otra, se avisan por mensaje y el tablero muestra quién sigue a quién.
+- [x] T2 (S4 S5 S8) Grupo de vista previa: `arp preview join|leave|refresh`. Rama `preview/<grupo>` = merge de las ramas miembro en su propio worktree, una web + una API, una base QA por grupo. Prueba de merge al unirse: si choca o hay dos migraciones, la rama va a otro grupo. Cada sesión sigue en su worktree y su conversación; al commitear, refresca el grupo.
+- [x] T3 (S3 S6 S7) Integrar en grupo: «lista» espera a los compañeros del grupo; cuando el último queda lista, esa sesión integra el grupo entero en una sola verificación completa. `--now` del dueño la saca del grupo. Sin integradora.
+- [x] T4 (S9) Aviso de solape: al empezar, cada sesión declara qué toca (de `git diff` y del plan); si pisa a otra, se avisan por mensaje y el tablero muestra quién sigue a quién.
 - [ ] T5 Liramaru: `arp update`; quitar la integradora y los puertos por sesión de la skill liramaru-integrar y de AGENTS.md.
 
 ## Decisions
@@ -36,3 +36,4 @@ SQL Server legacy y `pytest -n 8` a la vez (2026-12-09).
 
 ## Log
 - 2026-12-09 Abierta. Plan para el visto bueno del dueño.
+- 2026-12-09 T1–T4 hechos. Decisiones de diseño: el grupo por defecto se llama `main`; la vista previa se rehace desde la punta de integración (reset + merges), así que nadie la edita; «ready» ahora significa «aprobado, esperando al grupo»; al integrar un grupo se apaga su vista previa antes de la verificación (si no, su web bloquearía la regla de una sola web).

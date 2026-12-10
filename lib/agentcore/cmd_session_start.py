@@ -125,6 +125,26 @@ def missing_tool_lines(root: Path) -> list[str]:
     return lines
 
 
+def session_overlap_lines(root: Path) -> list[str]:
+    from agentcore import gitwt, preview
+    from agentcore.config import main_root
+
+    try:
+        cfg = load_project(root)
+        main = main_root(root)
+        branch = gitwt.git(root, "branch", "--show-current").stdout.strip()
+        if not cfg or not cfg.has_config or main is None or not branch:
+            return []
+        lines = preview.overlap_lines(main, cfg.config, branch)
+        if (group := preview.group_of(main, branch)):
+            state = preview.load(main, group)
+            lines.append(f"## Preview group `{group}`: web {state.get('web')}, with "
+                         + ", ".join(m for m in state.get("members", []) if m != branch))
+        return lines
+    except Exception:
+        return []
+
+
 def ask_lines(facts: dict) -> list[str]:
     return [
         "# agent-core: first visit to this project",
@@ -184,6 +204,7 @@ def render(cwd: Path, event: str) -> str:
     if pieces is None or "tests" in pieces:
         out += test_report_lines(conn, project, root)
     out += missing_tool_lines(root)
+    out += session_overlap_lines(root)
 
     new_hash = audit.significant(facts)
     if reg and reg["audit_hash"] and reg["audit_hash"] != new_hash:

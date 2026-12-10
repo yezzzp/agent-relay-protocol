@@ -79,6 +79,12 @@ def run(args) -> int:
     for r in rows:
         print(f"{r[0]:<{width}}  {r[1]:<13}  {r[2]:>4}  {r[3]:<5}  {r[4]}")
     print(f"talking sessions: {count}/{soft}")
+    from agentcore import preview
+
+    for a, b, files in preview.overlaps(".", project.config) if config.main_root(".") else []:
+        print(f"overlap: {a} and {b} both change {', '.join(files[:3])}" + (" …" if len(files) > 3 else ""))
+    for group, state in preview.groups(config.main_root(".")).items():
+        print(f"preview {group}: web {state.get('web')} · {', '.join(state.get('members', []))}")
     mem = machine.meminfo_mb()
     if mem:
         webs = sum(1 for w in trees for p in gitwt.server_pids(w["path"]) if machine.is_web(p))

@@ -298,7 +298,45 @@ def _print_result(main: Path, branch: str) -> int:
     return int(data["code"])
 
 
-def integrate(branch: str, dry_run=False, keep_servers=False) -> int:
+def _hold_for_group(main: Path, cfg: dict, branch: str, group: str) -> list[str] | None:
+    """A member that is ready waits for the rest of its preview group (owner, 2026-12-09: one
+    verify for the group). Returns the branches to land together, or None when it must wait."""
+    from agentcore import preview
+    from agentcore.machine import state_of
+
+    trees = {w["branch"]: w["path"] for w in gitwt.worktrees(main)}
+    mine = trees.get(branch)
+    if mine is not None:
+        (mine / ".arp").mkdir(exist_ok=True)
+        (mine / ".arp" / "session-state").write_text(f"ready\n{datetime.now().isoformat(timespec='seconds')}\n")
+    members = preview.load(main, group)["members"]
+    waiting = [m for m in members if m != branch and (m not in trees or state_of(trees[m], cfg) != "ready")]
+    if waiting:
+        print(f"held: {branch} is ready and waits for its preview group '{group}': "
+              + ", ".join(f"{m} ({state_of(trees[m], cfg) if m in trees else 'no worktree'})" for m in waiting))
+        print("The last member to be ready lands the whole group in one verify. "
+              "To land this one alone: arp integrate --now " + branch)
+        return None
+    return [m for m in members if gitwt.git(main, "merge-base", "--is-ancestor", m,
+                                            cfg["branches"]["integration"]).returncode != 0]
+
+
+def _after_group(main: Path, cfg: dict, group: str) -> None:
+    from agentcore import preview
+
+    integ = cfg["branches"]["integration"]
+    state = preview.load(main, group)
+    left = [m for m in state["members"]
+            if gitwt.git(main, "merge-base", "--is-ancestor", m, integ).returncode != 0]
+    if not left:
+        preview.dissolve(main, cfg, group)
+        print(f"preview group '{group}' landed whole: its servers and worktree were removed")
+        return
+    preview.save(main, group, {**state, "members": left})
+    preview.rebuild(main, cfg, group, left)
+
+
+def integrate(branch: str, dry_run=False, keep_servers=False, now=False) -> int:
     project = config.load_project(".")
     main = config.main_root(".")
     if project is None or main is None:
@@ -308,6 +346,9 @@ def integrate(branch: str, dry_run=False, keep_servers=False) -> int:
     integ = cfg["branches"]["integration"]
     if gitwt.git(main, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").returncode != 0:
         print(f"no such branch: {branch}", file=sys.stderr)
+        return 1
+    if branch.startswith("preview/"):
+        print(f"{branch} is a preview: integrate its members, not the preview", file=sys.stderr)
         return 1
     if branch in (integ, cfg["branches"]["production"]):
         print(f"{branch} is the integration or production branch; integrate a task branch", file=sys.stderr)
@@ -328,8 +369,29 @@ def integrate(branch: str, dry_run=False, keep_servers=False) -> int:
     if dry_run:
         return _dry_run(cfg, main, branch)
 
-    _result_path(main, branch).unlink(missing_ok=True)
-    _enqueue(main, branch)
+    from agentcore import preview
+
+    group = preview.group_of(main, branch)
+    together = [branch]
+    if group and now:
+        print(preview.leave(main, cfg, branch))
+        group = None
+    elif group:
+        found = _hold_for_group(main, cfg, branch, group)
+        if found is None:
+            return 0
+        together = found or [branch]
+        preview.stop(main, cfg, group)  # it dissolves on landing; its web must not block the verify
+        for other in together:
+            src = next((w for w in gitwt.worktrees(main) if w["branch"] == other), None)
+            if src and (dirty := gitwt.dirty_files(src["path"])):
+                report = Report(main, other, "Integration")
+                report.fix = (f"Group '{group}' cannot land: session on {other} has {len(dirty)} "
+                              f"uncommitted file(s) in {src['path']}.")
+                return finish(report, 1)
+    for b in together:
+        _result_path(main, b).unlink(missing_ok=True)
+        _enqueue(main, b)
     told = False
     import time as _time
 
@@ -342,7 +404,14 @@ def integrate(branch: str, dry_run=False, keep_servers=False) -> int:
             print(f"queued: another integration is running; {branch} goes in the next batch")
             told = True
         _time.sleep(1)
-    return _print_result(main, branch)
+    code = 0
+    for b in together:
+        if b != branch and _result_path(main, b).exists():
+            code = max(code, _print_result(main, b))
+    code = max(code, _print_result(main, branch))
+    if group:
+        _after_group(main, cfg, group)
+    return code
 
 
 def _dry_run(cfg: dict, main: Path, branch: str) -> int:

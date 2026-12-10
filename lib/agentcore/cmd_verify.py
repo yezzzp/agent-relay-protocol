@@ -1,6 +1,6 @@
 import subprocess
 
-from agentcore import config, machine
+from agentcore import config, gitwt, machine
 
 HELP = "Run the project's verify command (quick by default) with this machine's test workers."
 
@@ -24,4 +24,10 @@ def run(args) -> int:
     if args.show:
         print(command)
         return 0
-    return subprocess.run(command, shell=True, cwd=str(project.root)).returncode
+    code = subprocess.run(command, shell=True, cwd=str(project.root)).returncode
+    if code == 0 and args.kind == "quick" and not gitwt.dirty_files(project.root):
+        from agentcore import preview
+
+        if note := preview.refresh_for(project.root):
+            print(note)
+    return code
