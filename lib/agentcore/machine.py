@@ -6,6 +6,7 @@ Per machine, so it lives in the user config (``~/.config/agent-core/config.toml`
     test_workers = 4      # replaces {workers} in the verify commands
     full_verify_gb = 6    # free memory a full verify needs
     max_dev_webs = 1      # dev web servers allowed during a full verify, besides the integration one
+    parallel_verify_gb = 9  # free memory to run unit and e2e side by side (integrate.parallel)
 
 Origin: a 14 GB WSL froze with three dev webs, two APIs and ``pytest -n 8`` at once (owner, 2026-12-09).
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from agentcore import config, gitwt
 
-DEFAULTS = {"test_workers": 4, "full_verify_gb": 6, "max_dev_webs": 1}
+DEFAULTS = {"test_workers": 4, "full_verify_gb": 6, "max_dev_webs": 1, "parallel_verify_gb": 9}
 LEFT_BEHIND = ("ready", "idle", "integrated")
 
 
@@ -77,6 +78,16 @@ def state_of(path: Path, cfg: dict) -> str:
 
     last = gitwt.git(path, "log", "-1", "--format=%ct").stdout.strip()
     return read_state(path, float(last or 0), float(cfg["sessions"]["idle_hours"]))
+
+
+def room_for_parallel() -> tuple[bool, str]:
+    """Unit and e2e side by side add their peaks (a web build plus the test workers); a WSL short of
+    memory freezes (owner, 2026-12-17), so without room they run one after the other."""
+    need = float(settings()["parallel_verify_gb"])
+    avail = available_mb()
+    if avail is None or avail >= need * 1024:
+        return True, ""
+    return False, f"{avail / 1024:.1f} GB free, side by side needs {need:g} GB"
 
 
 def make_room(main: Path, cfg: dict, keep: set[Path]) -> tuple[bool, list[str], list[str]]:

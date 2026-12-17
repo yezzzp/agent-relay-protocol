@@ -59,6 +59,7 @@ agent-init
 | `verify.full` | Every unit test. Run by the integrator. |
 | `verify.e2e` | Critical end-to-end tests. Run by the integrator. |
 | `verify.e2e_full` | Every end-to-end test. Run before a release. |
+| `verify.integrate` | Optional. What the integrator runs instead of `verify.full` (say, the tests the batch touches, from `$ARP_BASE`). |
 | `env.*` | Test database prefix and rebuild command, first free ports. |
 | `branches.*` | Integration and production branch names. |
 | `sessions.*` | Session limit, and the idle time before handoff. |

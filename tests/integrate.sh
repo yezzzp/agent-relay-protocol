@@ -13,6 +13,9 @@ trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"; mkdir -p "$HOME"
 export AGENT_CORE_DB="$WORK/tests.db"
 export AGENT_CORE_CONFIG_HOME="$WORK/cfg"
+# The machine's real free memory must not decide a test. lowmem: no room to run steps side by side.
+mkdir -p "$WORK/lowmem" && printf '[machine]\nfull_verify_gb = 0\nparallel_verify_gb = 100000\n' > "$WORK/lowmem/config.toml"
+mkdir -p "$AGENT_CORE_CONFIG_HOME" && printf '[machine]\nfull_verify_gb = 0\nparallel_verify_gb = 0\n' > "$AGENT_CORE_CONFIG_HOME/config.toml"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 if [ -t 1 ]; then G=$'\033[32m'; R=$'\033[31m'; B=$'\033[1m'; O=$'\033[0m'; else G=""; R=""; B=""; O=""; fi
@@ -94,6 +97,59 @@ eq "conflict refused: exit 1" "$rc" "1"
 eq "develop unchanged after conflict" "$(git -C "$r" rev-parse develop)" "$before"
 has "names the conflicting file" "$out" "a.txt"
 eq "no merge left in progress" "$(git -C "$r-wt/develop" status --porcelain | wc -l | tr -d ' ')" "0"
+
+group "verify.integrate, ARP_BASE and parallel steps"
+# setcfg <repo> <python replacements on config.toml, as key=value lines under [verify] / [integrate]>
+setcfg() {
+  python3 - "$1/.arp/config.toml" "$2" "$3" <<'PY3'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1])
+s = p.read_text().replace('e2e = ""\n', sys.argv[2] + "\n", 1)
+p.write_text(s + sys.argv[3] + "\n")
+PY3
+  git -C "$1" add -A && git -C "$1" commit -qm cfg && git -C "$1" branch -f develop HEAD
+}
+r="$(newrepo fast false)"
+setcfg "$r" 'e2e = ""
+integrate = "test \"$ARP_BASE\" = \"$(git rev-parse HEAD^1)\""' ''
+feature "$r" feat-i i.txt "i"
+out="$(cd "$r" && "$ARP" integrate feat-i 2>&1)"; rc=$?
+eq "verify.integrate replaces verify.full, with ARP_BASE the old tip: exit 0" "$rc" "0"
+has "report names verify.integrate" "$out" "verify.integrate"
+
+r="$(newrepo par true)"
+setcfg "$r" 'e2e = "sleep 3"
+integrate = "sleep 3"' '[integrate]
+parallel = true'
+feature "$r" feat-p p.txt "p"
+t0=$(date +%s); out="$(cd "$r" && "$ARP" integrate feat-p 2>&1)"; rc=$?; t1=$(date +%s)
+eq "parallel steps land: exit 0" "$rc" "0"
+[ $((t1 - t0)) -lt 5 ] && ok "unit and e2e ran at the same time ($((t1 - t0))s)" || ko "unit and e2e ran at the same time" "took $((t1 - t0))s"
+
+r="$(newrepo parlow true)"
+setcfg "$r" 'e2e = "sleep 3"
+integrate = "sleep 3"' '[integrate]
+parallel = true'
+feature "$r" feat-l l.txt "l"
+t0=$(date +%s); out="$(cd "$r" && AGENT_CORE_CONFIG_HOME="$WORK/lowmem" "$ARP" integrate feat-l 2>&1)"; rc=$?; t1=$(date +%s)
+eq "short of memory for parallel: still lands" "$rc" "0"
+[ $((t1 - t0)) -ge 6 ] && ok "short of memory: one after the other ($((t1 - t0))s)" || ko "short of memory: one after the other" "took $((t1 - t0))s"
+has "short of memory: the report says why" "$out" "one after the other"
+
+r="$(newrepo parbad true)"
+setcfg "$r" "e2e = \"sleep 6; touch $WORK/e2e-finished\"
+integrate = \"sleep 1; echo boom; false\"" '[integrate]
+parallel = true'
+feature "$r" feat-q q.txt "q"
+before="$(git -C "$r" rev-parse develop)"
+t0=$(date +%s); out="$(cd "$r" && "$ARP" integrate feat-q 2>&1)"; rc=$?; t1=$(date +%s)
+eq "one parallel step fails: exit 1" "$rc" "1"
+eq "develop unchanged after a parallel failure" "$(git -C "$r" rev-parse develop)" "$before"
+[ $((t1 - t0)) -lt 5 ] && ok "the other step is stopped, not waited for ($((t1 - t0))s)" || ko "the other step is stopped" "took $((t1 - t0))s"
+sleep 6; [ ! -e "$WORK/e2e-finished" ] && ok "the stopped step's processes are gone" || ko "the stopped step's processes are gone" "it finished"
+has "tells who must fix the failing step" "$out" "must fix 'verify.integrate'"
+has "report shows the failing output" "$(cat "$r"/.arp/integration/*feat-q.md)" "boom"
+has "report marks the stopped step" "$(cat "$r"/.arp/integration/*feat-q.md)" "stop verify.e2e"
 
 group "arp sessions"
 r="$(newrepo ses true)"

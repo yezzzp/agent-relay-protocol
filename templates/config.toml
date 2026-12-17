@@ -7,6 +7,8 @@ quick    = "{{VERIFY_QUICK}}"      # every change: only the tests the change tou
 full     = "{{VERIFY_FULL}}"       # run by the integrator
 e2e      = "{{VERIFY_E2E}}"        # critical end-to-end tests, on every integration
 e2e_full = "{{VERIFY_E2E_FULL}}"   # full end-to-end suite, only before production
+# integrate = ""   # optional: what the integrator runs instead of `full` (say, only the tests the
+#                  # batch touches; $ARP_BASE is the last verified commit). `full` stays for releases.
 
 [env]
 db_prefix  = "{{DB_PREFIX}}"       # test database name prefix, one database per worktree
@@ -22,6 +24,7 @@ production  = "{{BRANCH_PRODUCTION}}"
 [integrate]
 # after = ["git push origin {{BRANCH_INTEGRATION}}"]   # run in the integration worktree once a branch lands; a failure is reported, the merge stays
 # light = ["docs/*", "*.md"]   # a batch that only changes these lands without verify.full and e2e
+# parallel = true   # unit and e2e side by side, when machine.parallel_verify_gb is free; else one after the other
 
 [sessions]
 soft_limit = 3        # warn above this; never block

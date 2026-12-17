@@ -2,7 +2,12 @@
 
 import fcntl
 import importlib.util
+import os
+import signal
+import subprocess
 import sys
+import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -44,6 +49,9 @@ def wrap(command: str, tier: str, record: bool) -> str:
     return command
 
 
+LABEL = {True: "pass", False: "FAIL", None: "stop"}
+
+
 class Report:
     def __init__(self, main: Path, branch: str, title: str):
         self.main, self.branch, self.title = main, branch, title
@@ -56,8 +64,9 @@ class Report:
         self.batch: list[str] = []
 
     def step(self, name, ok, secs, output=""):
+        """ok: True passed, False failed, None stopped because another step failed."""
         self.steps.append((name, ok, secs))
-        if not ok:
+        if ok is False:
             self.tail = "\n".join(output.rstrip().splitlines()[-40:])
 
     def write(self) -> Path:
@@ -77,7 +86,7 @@ class Report:
             "## Steps",
         ]
         for name, ok, secs in self.steps:
-            lines.append(f"- {'pass' if ok else 'FAIL'} {name} ({secs:.1f}s)")
+            lines.append(f"- {LABEL[ok]} {name} ({secs:.1f}s)")
         if not self.steps:
             lines.append("- none ran")
         if self.tail:
@@ -92,7 +101,7 @@ def finish(report: Report, code: int) -> int:
     path = report.write()
     print(f"{report.title.lower()} {report.branch}: {report.outcome}")
     for name, ok, secs in report.steps:
-        print(f"  {'ok  ' if ok else 'FAIL'} {name} ({secs:.1f}s)")
+        print(f"  {({True: 'ok  ', False: 'FAIL', None: 'stop'})[ok]} {name} ({secs:.1f}s)")
     if report.fix:
         print(report.fix)
     print(f"report: {path}")
@@ -133,6 +142,55 @@ def run_steps(report, project, wt, commands, tier_record) -> bool:
         rc, out, secs = gitwt.sh(wrap(command, tier, tier_record) if tier else command, wt)
         report.step(name, rc == 0, secs, out)
         if rc != 0:
+            return False
+    return True
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def run_parallel(report, wt, commands, tier_record) -> bool:
+    """Every command at once; the first to fail stops the rest (their whole process group), so a
+    red unit run does not wait for the e2e. The failing step is reported last."""
+    running = []
+    for name, command, tier in commands:
+        if not command:
+            continue
+        command = machine.expand(command)
+        out = tempfile.TemporaryFile(mode="w+", errors="replace")
+        proc = subprocess.Popen(wrap(command, tier, tier_record) if tier else command, shell=True,
+                                cwd=str(wt), stdout=out, stderr=subprocess.STDOUT, text=True,
+                                start_new_session=True)
+        running.append((name, proc, out, time.monotonic()))
+    while running:
+        time.sleep(0.2)
+        for item in list(running):
+            name, proc, out, start = item
+            if proc.poll() is None:
+                continue
+            running.remove(item)
+            secs = time.monotonic() - start
+            out.seek(0)
+            text = out.read()
+            out.close()
+            if proc.returncode == 0:
+                report.step(name, True, secs)
+                continue
+            for other, oproc, oout, ostart in running:
+                _stop(oproc)
+                oout.close()
+                report.step(f"{other} (stopped: {name} failed)", None, time.monotonic() - ostart)
+            report.step(name, False, secs, text)
             return False
     return True
 
@@ -201,9 +259,10 @@ def _settings(cfg: dict, main: Path) -> tuple[str, Path, list]:
     integ = cfg["branches"]["integration"]
     wt = Path(cfg["branches"]["integration_worktree"].format(root=str(main), integration=integ))
     db = cfg["env"]["db_rebuild"]
+    unit = "integrate" if (cfg["verify"].get("integrate") or "").strip() else "full"
     plan = [
         ("db_rebuild", db.replace("{name}", gitwt.test_db(cfg, wt)) if db else "", None),
-        ("verify.full", cfg["verify"]["full"], "unit"),
+        (f"verify.{unit}", cfg["verify"][unit], "unit"),
         ("verify.e2e", cfg["verify"]["e2e"], "e2e"),
     ]
     return integ, wt, plan
@@ -275,7 +334,18 @@ def _merge_verify_land(project, main, branches, keep_servers, cfg, integ, wt, pl
         for b in merged:
             _set_result(main, b, "refused", 1, path)
         return
-    if not run_steps(report, project, wt, plan, bool(cfg["tests"]["record"])):
+    os.environ["ARP_BASE"] = pre
+    record = bool(cfg["tests"]["record"])
+    side_by_side = bool(cfg.get("integrate", {}).get("parallel")) and len([c for _, c, _ in plan[1:] if c]) > 1
+    if side_by_side:
+        side_by_side, why = machine.room_for_parallel()
+        if not side_by_side:
+            report.step(f"unit and e2e one after the other: {why}", True, 0)
+    if side_by_side:
+        passed = run_steps(report, project, wt, plan[:1], record) and run_parallel(report, wt, plan[1:], record)
+    else:
+        passed = run_steps(report, project, wt, plan, record)
+    if not passed:
         undo(wt, pre)
         if len(merged) > 1:
             report.fix = "The batch failed; each branch is tried alone next."
@@ -323,7 +393,7 @@ def _print_result(main: Path, branch: str) -> int:
     if data["report"]:
         text = Path(data["report"]).read_text()
         for line in text.splitlines():
-            if line.startswith("- pass ") or line.startswith("- FAIL "):
+            if line.startswith(("- pass ", "- FAIL ", "- stop ")):
                 print("  " + line[2:])
         if "## Who must fix what" in text:
             print(text.split("## Who must fix what", 1)[1].strip())
@@ -506,6 +576,7 @@ def release(tag: str) -> int:
             report.fix = f"{integ} does not merge cleanly into {prod}; resolve it before releasing."
             return finish(report, 1)
         report.step("merge", True, 0)
+        os.environ["ARP_BASE"] = pre
         plan = [
             ("verify.full", cfg["verify"]["full"], "unit"),
             ("verify.e2e_full", cfg["verify"]["e2e_full"], "e2e_full"),
