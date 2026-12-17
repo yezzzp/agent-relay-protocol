@@ -151,6 +151,22 @@ has "tells who must fix the failing step" "$out" "must fix 'verify.integrate'"
 has "report shows the failing output" "$(cat "$r"/.arp/integration/*feat-q.md)" "boom"
 has "report marks the stopped step" "$(cat "$r"/.arp/integration/*feat-q.md)" "stop verify.e2e"
 
+group "the integration branch's config decides, not the session's"
+r="$(newrepo cfgdev true)"
+git -C "$r" worktree add -q "$r-wt/develop" develop
+feature "$r" feat-old o.txt "o"
+sed -i 's/^full = "true"/full = "false"/' "$r-wt/feat-old/.arp/config.toml"
+git -C "$r-wt/feat-old" commit -qam "an old branch with an old config"
+out="$(cd "$r-wt/feat-old" && "$ARP" integrate feat-old 2>&1)"; rc=$?
+eq "a branch with an old config is verified with develop's: exit 0" "$rc" "0"
+r="$(newrepo cfgdev2 true)"
+git -C "$r" worktree add -q "$r-wt/develop" develop
+feature "$r" feat-new n.txt "n"
+sed -i 's/^full = "true"/full = "false"/' "$r-wt/develop/.arp/config.toml"
+git -C "$r-wt/develop" commit -qam "develop now refuses everything"
+out="$(cd "$r-wt/feat-new" && "$ARP" integrate feat-new 2>&1)"; rc=$?
+eq "the branch cannot loosen develop's checks: exit 1" "$rc" "1"
+
 group "arp sessions"
 r="$(newrepo ses true)"
 feature "$r" feat-s s.txt "s"

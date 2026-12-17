@@ -439,8 +439,25 @@ def _after_group(main: Path, cfg: dict, group: str) -> None:
     preview.rebuild(main, cfg, group, left)
 
 
+def integration_project(path: Path | str = "."):
+    """The project as the integration branch configures it. A session's branch may carry an older
+    .arp/config.toml (or one that loosens the checks): integrating and releasing follow the one
+    already in the integration branch, so a change there reaches every branch at once (owner,
+    2026-12-17). Before the integration worktree exists, the caller's config."""
+    project = config.load_project(path)
+    main = config.main_root(path)
+    if project is None or main is None:
+        return project
+    cfg = project.config
+    wt = Path(cfg["branches"]["integration_worktree"].format(
+        root=str(main), integration=cfg["branches"]["integration"]))
+    if (wt / ".arp" / "config.toml").is_file():
+        return config.load_project(wt) or project
+    return project
+
+
 def integrate(branch: str, dry_run=False, keep_servers=False, now=False) -> int:
-    project = config.load_project(".")
+    project = integration_project(".")
     main = config.main_root(".")
     if project is None or main is None:
         print("not inside a git repository", file=sys.stderr)
@@ -542,7 +559,7 @@ def _dry_run(cfg: dict, main: Path, branch: str) -> int:
 
 
 def release(tag: str) -> int:
-    project = config.load_project(".")
+    project = integration_project(".")
     main = config.main_root(".")
     if project is None or main is None:
         print("not inside a git repository", file=sys.stderr)

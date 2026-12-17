@@ -31,6 +31,7 @@ cd "$(git rev-parse --show-toplevel)-wt/<area>-<task>"
    - **A failing batch is split.** Each branch is then tried alone: the good ones land, and only the guilty one gets the failure. A branch that clashes only with another branch of its batch waits for the next round.
    - The report says which branches were verified together.
    - **Room.** Before the full verify it stops the dev servers of sessions that are ready or idle. If memory is still short, or more than `machine.max_dev_webs` other dev webs run, it refuses and lists them.
+   - **Whose config.** The checks are the ones in the integration branch's `.arp/config.toml` (its worktree), not your branch's: a change to them reaches every branch at once, and a branch cannot loosen them. A change to the config itself takes effect once it lands.
    - **Faster checks.** `verify.integrate`, when set, replaces `verify.full` here (say, only the tests the batch touches; `$ARP_BASE` is the last verified commit); `verify.full` still runs on release. With `integrate.parallel = true`, the unit and e2e steps run side by side when `machine.parallel_verify_gb` is free, else one after the other; the first to fail stops the other (`stop` in the report).
    - **Light batch.** If every file the batch changes matches `integrate.light` (say `docs/*`, `*.md`), it lands without `verify.full` and e2e: docs cannot break the build.
 3. If it fails, nothing was merged. Read the report, fix it in your branch, and run it again.
